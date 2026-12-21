@@ -258,6 +258,7 @@ def fetch_live_market_snapshot(
         "futures": {},
         "futures_institutional": {},
         "spot_institutional": {},
+        "options_pc_ratio": {},
         "leaders": {},
         "us_macro": {},
         "errors": [],
@@ -366,5 +367,13 @@ def fetch_live_market_snapshot(
             snapshot["us_macro"] = fetch_us_macro_snapshot()
         except Exception as exc:  # noqa: BLE001
             snapshot["errors"].append(f"USMacro: {exc}")
+
+    # 6. 台灣期交所（TAIFEX）官方選擇權 Put/Call Ratio（免 API Key，供 flow_tech_agent 判讀）
+    try:
+        from taifex_client import fetch_taifex_pc_ratio_snapshot
+
+        snapshot["options_pc_ratio"] = fetch_taifex_pc_ratio_snapshot()
+    except Exception as exc:  # noqa: BLE001
+        snapshot["errors"].append(f"TAIFEX_PCRatio: {exc}")
 
     return snapshot

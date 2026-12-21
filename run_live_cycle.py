@@ -72,6 +72,16 @@ def _format_finmind_summary(snapshot: Dict[str, Any]) -> str:
                 v = spot["investors"][inv_name]
                 lines.append(f"    - {inv_name}: {v.get('net_billion_twd'):+.2f} 億元")
 
+    pc_latest = (snapshot.get("options_pc_ratio") or {}).get("latest")
+    if pc_latest:
+        chg = pc_latest.get("pc_oi_ratio_change_pct")
+        chg_str = f" (日變動 {chg:+.2f}%)" if chg is not None else ""
+        lines.append(
+            f"  [TAIFEX 選擇權 P/C Ratio @ {pc_latest.get('date')}] "
+            f"OI 比率={pc_latest.get('pc_oi_ratio_pct')}%{chg_str} ({pc_latest.get('regime')}) | "
+            f"成交量比率={pc_latest.get('pc_volume_ratio_pct')}%"
+        )
+
     for sid, info in snapshot.get("leaders", {}).items():
         p = info.get("price")
         fl = info.get("institutional_flow")
@@ -204,12 +214,13 @@ def _run_llm_cycle(
     ref_price = _extract_reference_price(snapshot)
     agent_traces: List[Dict[str, Any]] = []
 
-    # 1. Domain Subagent A: 籌碼與技術面（期貨日夜盤 + 三大法人期貨未平倉 + 全市場現貨買賣超）
+    # 1. Domain Subagent A: 籌碼與技術面（期貨日夜盤 + 三大法人期貨未平倉 + 全市場現貨買賣超 + TAIFEX 選擇權 P/C Ratio）
     flow_slice = {
         "fetched_at": snapshot["fetched_at"],
         "futures": snapshot.get("futures", {}),
         "futures_institutional": snapshot.get("futures_institutional", {}),
         "spot_institutional": snapshot.get("spot_institutional", {}),
+        "options_pc_ratio": snapshot.get("options_pc_ratio", {}),
     }
 
     def run_flow_agent(payload: Dict[str, Any]) -> Dict[str, Any]:
