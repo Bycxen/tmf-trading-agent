@@ -125,6 +125,17 @@ def _load_all_live_runs() -> List[Dict[str, Any]]:
                         "input": {"source": "FinMind leader stocks 2330/2454/2308"},
                         "output": subs["equity_agent"],
                     })
+                if "macro_agent" in subs:
+                    traces.append({
+                        "agent": "macro_agent",
+                        "role": "subagent",
+                        "task": "美股費半／台積電 ADR／美債殖利率／美元指數隔夜跨市場方向判讀",
+                        "tier": latest.get("backend_used", "tiered"),
+                        "model": "gemini-helium (tiered)",
+                        "duration_sec": None,
+                        "input": {"source": "Yahoo Finance US macro"},
+                        "output": subs["macro_agent"],
+                    })
                 if latest.get("decision_draft"):
                     traces.append({
                         "agent": "master_strategist",
@@ -208,10 +219,10 @@ def _build_topology_payload(live_runs: List[Dict[str, Any]]) -> Dict[str, Any]:
             "id": "macro_agent",
             "label": "Macro 總經隔夜",
             "role": "subagent",
-            "active_in_live": False,
-            "task": "評估 Fed 政策、美債殖利率、美元指數、費半與台積電 ADR 隔夜方向（目前於回測劇本啟用，即時循環待串美股源）。",
-            "model": "simulation-provider / ready",
-            "tier": "backtest",
+            "active_in_live": True,
+            "task": "串接 Yahoo Finance 免費端點追蹤費半(^SOX)、台積電 ADR(TSM)、NASDAQ、S&P 500、美債殖利率(^TNX)與美元指數(DXY)隔夜方向。",
+            "model": latest_models.get("macro_agent", {}).get("model") or default_model_label,
+            "tier": latest_models.get("macro_agent", {}).get("tier") or resolved_backend,
             "rules": rulebook.rules_by_agent.get("macro_agent", []),
         },
         {

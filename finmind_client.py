@@ -99,6 +99,70 @@ def _pick_front_month_futures(rows: List[Dict[str, Any]], session_filter: str = 
     return max(candidates, key=lambda r: float(r.get("volume", 0) or 0))
 
 
+def _compute_futures_technicals(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """依日盤近月最高量契約計算 MA5、MA20、ATR14 與波動率狀態（無未來函數）。"""
+    by_date: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rows:
+        if r.get("trading_session") != "position":
+            continue
+        if "/" in str(r.get("contract_date", "")):
+            continue
+        d = r.get("date")
+        if d:
+            by_date.setdefault(d, []).append(r)
+
+    bars: List[Dict[str, float]] = []
+    for d in sorted(by_date.keys()):
+        best = max(by_date[d], key=lambda x: float(x.get("volume") or 0))
+        if best.get("close") is None or best.get("max") is None or best.get("min") is None:
+            continue
+        bars.append({
+            "date": d,
+            "high": float(best["max"]),
+            "low": float(best["min"]),
+            "close": float(best["close"]),
+        })
+
+    if not bars:
+        return {}
+
+    closes = [b["close"] for b in bars]
+    trs: List[float] = []
+    for i, b in enumerate(bars):
+        if i == 0:
+            tr = b["high"] - b["low"]
+        else:
+            prev_c = bars[i - 1]["close"]
+            tr = max(b["high"] - b["low"], abs(b["high"] - prev_c), abs(b["low"] - prev_c))
+        trs.append(tr)
+
+    latest_close = closes[-1]
+    ma5 = round(sum(closes[-5:]) / 5.0, 2) if len(closes) >= 5 else None
+    ma20 = round(sum(closes[-20:]) / 20.0, 2) if len(closes) >= 20 else None
+    atr14 = round(sum(trs[-14:]) / 14.0, 2) if len(trs) >= 14 else None
+
+    if atr14 is None:
+        vol_regime = "UNKNOWN"
+    elif atr14 >= 650.0:
+        vol_regime = "HIGH"
+    elif atr14 >= 450.0:
+        vol_regime = "ELEVATED"
+    else:
+        vol_regime = "NORMAL"
+
+    return {
+        "latest_date": bars[-1]["date"],
+        "bars_count": len(bars),
+        "close": latest_close,
+        "ma5": ma5,
+        "ma20": ma20,
+        "atr14": atr14,
+        "close_vs_ma5_pts": round(latest_close - ma5, 2) if ma5 is not None else None,
+        "close_vs_ma20_pts": round(latest_close - ma20, 2) if ma20 is not None else None,
+        "volatility_regime": vol_regime,
+    }
+
+
 def _summarize_futures_institutional(rows: List[Dict[str, Any]], fetched_at: str) -> Dict[str, Any]:
     """整理最新交易日三大法人期貨未平倉（同步並列外資、投信、自營商與前日變化）。"""
     if not rows:
@@ -175,10 +239,11 @@ def _summarize_spot_institutional(rows: List[Dict[str, Any]], fetched_at: str) -
 
 
 def fetch_live_market_snapshot(
-    lookback_days: int = 10,
+    lookback_days: int = 45,
     leader_stocks: Optional[List[str]] = None,
+    include_macro: bool = True,
 ) -> Dict[str, Any]:
-    """擷取台指期(TX/TMF)、三大法人期貨未平倉與權值股最新快照。"""
+    """擷取台指期(TX/TMF)含均線與 ATR14、三大法人未平倉、權值股與美股總經最新快照。"""
     client = FinMindClient()
     now_dt = datetime.now()
     start_date = (now_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
@@ -194,6 +259,7 @@ def fetch_live_market_snapshot(
         "futures_institutional": {},
         "spot_institutional": {},
         "leaders": {},
+        "us_macro": {},
         "errors": [],
     }
 
@@ -214,6 +280,7 @@ def fetch_live_market_snapshot(
             snapshot["futures"][fut_id] = {
                 "day_session": day_row,
                 "after_market": night_row,
+                "technicals": _compute_futures_technicals(rows),
                 "row_count": len(rows),
             }
         except Exception as exc:  # noqa: BLE001
@@ -290,5 +357,14 @@ def fetch_live_market_snapshot(
             snapshot["errors"].append(f"TaiwanStockInstitutionalInvestorsBuySell({stock_id}): {exc}")
 
         snapshot["leaders"][stock_id] = entry
+
+    # 5. 免費美股與總經隔夜指標（供 macro_agent 獨立判讀）
+    if include_macro:
+        try:
+            from macro_client import fetch_us_macro_snapshot
+
+            snapshot["us_macro"] = fetch_us_macro_snapshot()
+        except Exception as exc:  # noqa: BLE001
+            snapshot["errors"].append(f"USMacro: {exc}")
 
     return snapshot

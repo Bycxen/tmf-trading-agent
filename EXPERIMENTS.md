@@ -11,11 +11,38 @@
 - **架構**：Hub-and-Spoke 多領域隔離 + 無上下文獨立 Reviewer + 硬風控閘門。
 - **資料源**：FinMind API v4（TMF/TX 日夜盤、TX 三大法人期貨未平倉與日變動、全市場現貨三大法人、2330/2454/2308 價量與法人進出）。
 - **推論路由**：`llm_router.py`（`tiered` → `gemini_api` → `offline`）。
-- **本機自動化**：Windows 工作排程器（週一～五 08:30 / 15:40）+ 私人 Tailscale 監控儀表板（`dashboard_server.py`）。
-- **待探索實驗方向**：
-  - Exp-01：串接免費總經／美股夜盤資料源（如 Yahoo Finance / FRED / TAIFEX 選擇權 P/C Ratio），正式啟用即時循環中的 `macro_agent` 與 `event_sentiment_agent`。
-  - Exp-02：在 `experiments/` 建立多模型／多參數 A/B 回測框架，比較不同停損倍數（ATR 動態停損 vs 固定點數）與正價差濾網對長期夏普比率的影響。
-  - Exp-03：串接模擬帳本自動盯市（Mark-to-Market），讓 `run_live_cycle.py` 自動更新 `data/memory_store.json` 並累計真實日盤模擬損益曲線。
+- **本機自動化**：Windows 工作排程器（週一～五 08:30 / 15:40）+ 私人監控儀表板（`dashboard_server.py`）。
+
+## Director Round 1（2026-12-21）
+
+### Exp-01：串接免費美股總經資料源 + 計算 TMF/TX 均線與 ATR14 + 正式啟用 `macro_agent`（已採納）
+- **假說**：原即時循環僅有 `flow_tech_agent` 與 `equity_agent`，缺乏隔夜美股半導體／台積電 ADR／美債殖利率／美元指數脈絡，且缺乏量化波動指標（ATR14）供 Master 與 Reviewer 檢核停損距離是否落在正常雜訊內。
+- **實作變更**：
+  - 新增 `macro_client.py`：使用 Yahoo Finance v8 公開圖表端點（免 API Key、純 `requests`），即時擷取 `^SOX`、`TSM`、`^IXIC`、`^GSPC`、`^TNX`、`DX-Y.NYB` 收盤與漲跌幅，並分離 `data_as_of` 與 `fetched_at`。
+  - 升級 `finmind_client.py`：將預設回溯區間自 10 天調升至 45 天，計算無未來函數之 TMF/TX `MA5`、`MA20`、`ATR14` 與波動率等級（`NORMAL` / `ELEVATED` / `HIGH`），並整合 `us_macro` 快照。
+  - 升級 `run_live_cycle.py` 與 `dashboard_server.py`：透過 `AgentBus` 正式啟用第 3 個即時領域 Subagent **`macro_agent`**（與 `flow_tech_agent`、`equity_agent` 嚴格隔離），並於 Master 推論與滑價估算中納入 `ATR14` 與美股總經報告。
+- **驗證結果**：
+  - `python test_guardrails.py`：8/8 全數通過（0.006s）。
+  - `python run_live_cycle.py --dry-fetch`：成功擷取 6 項美股總經指標與 TMF 技術指標（`2026-12-21`：TMF 日盤收 `39,883`，`MA5=38,009.0`，`MA20=39,151.4`，`ATR14=1,459.07 (HIGH)`；`^SOX 10,194.41 (+0.14%)`、`TSM 355.06 (-0.56%)`、`^IXIC 24,888.18 (+1.92%)`、`^TNX 4.979%`、`DXY 106.205`）。
+
+### Exp-02：真實 TMF 日盤歷史 A/B 回測 — 固定停損 vs ATR14 動態停損與波動濾網（關鍵結構發現）
+- **實驗腳本**：`experiments/ab_atr_stop.py`
+- **測試樣本**：FinMind 真實 TMF 近月日盤 OHLC（`2026-08-24 ~ 2026-12-21`，共 81 個交易日），嚴格遵守 NT$100,000 起始權益、限 1 口、含手續費（NT$12/邊）+ 期交稅（0.00002/邊）+ 滑價（4 點）與單筆風險 <= 2.5%（NT$2,500）硬風控。
+- **實測結果**：
+  | 組別 | 策略定義 | 交易筆數 | 勝率 | 淨損益 (NT$) | 報酬率 | 最大回撤 (MDD) | 獲利因子 (PF) | 最低維持率 | 追繳次數 |
+  | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+  | **A (Baseline)** | 固定 200 點停損 / 350 點停利 | 6 | 33.3% | -3,408 | -3.41% | 7.38% | 0.75 | 341.2% | 0 |
+  | **B** | ATR14 動態停損（上限 240 點）+ 高波動濾網 | 6 | 33.3% | -3,558 | -3.56% | 7.73% | 0.75 | 342.1% | 0 |
+  | **C** | 同 B + 浮盈 1R 後移至保本（+20 點） | 6 | 33.3% | -3,558 | -3.56% | 7.73% | 0.75 | 342.1% | 0 |
+- **結構性發現與下一步決策**：
+  1. **防追繳結構完全達標**：在 `ATR14` 高達 `1,459` 點的劇烈波動期，所有組別最低保證金維持率皆維持在 **341% 以上（0 次追繳）**。
+  2. **揭示 10 萬元小資金在 4 萬點高波動行情的數學瓶頸**：當微台指在 39,883 點且 `ATR14 = 1,459` 點（約 3.66%）時，受限於單筆 2.5%（NT$2,500）硬停損，最大允許停損僅約 **200–240 點（僅為 0.16 倍 ATR）**，遠小於單日正常雜訊，因此「單純日盤開盤追多」的機械策略三組皆為負期望值（勝率 33.3%、PF 0.75）。
+  3. **不採納 B/C 作為自動進場規則**，轉為設計下一輪 **Exp-03（波動率收斂濾網 + 回測支撐分批／限價進場）** 與 **Exp-04（自動盯市帳本 `memory_store.json` 寫入 + TAIFEX 選擇權 P/C Ratio 串接）**。
+
+## 下一輪待探索實驗方向
+- **Exp-03**：驗證「波動率收斂濾網（僅在 `ATR14 / Close <= 1.8%` 或回測 MA5/前低限價掛單）」對 10 萬元 240 點窄停損勝率的改善幅度。
+- **Exp-04**：串接 TAIFEX 選擇權 Put/Call Ratio 公開資料源與財經日曆事件源，正式啟用 `event_sentiment_agent`。
+- **Exp-05**：串接模擬帳本自動盯市（Mark-to-Market），讓 `run_live_cycle.py` 自動更新 `data/memory_store.json` 並累計真實日盤模擬損益曲線。
 
 ## 使用者待辦里程碑：串接真實期貨交易 API（微台 TMF）
 - **狀態**：待使用者完成券商期貨開戶與 API 權限開通（首選：永豐金 Shioaji 或富邦 Fubon Neo API v2.5.0+）。
@@ -25,4 +52,3 @@
   - [ ] 建立 API Key / Secret Key（或 API 登入憑證），下載並妥善保存 CA 電子憑證（`.pfx`）於本機安全路徑（嚴禁提交至 Git）。
   - [ ] 於開盤日 08:00–20:00 完成券商模擬環境（`simulation=True`）期貨測試委託並通過審核。
   - [ ] 實作 `broker_adapter.py` 串接券商模擬環境跑滿至少 2 週零異常，再於 `guardrails.py` 加上「人工確認／實單開關（`LIVE_TRADING_ENABLED=false` 預設關閉）」後切換實單。
-

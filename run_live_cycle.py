@@ -49,6 +49,12 @@ def _format_finmind_summary(snapshot: Dict[str, Any]) -> str:
                 f"  [{fut_id} 夜盤] {night.get('date')} 契約 {night.get('contract_date')} "
                 f"收={night.get('close')} 漲跌={night.get('spread')} 量={night.get('volume')}"
             )
+        tech = fut.get("technicals")
+        if tech and tech.get("ma5") is not None:
+            lines.append(
+                f"  [{fut_id} 技術] MA5={tech.get('ma5')} | MA20={tech.get('ma20')} | "
+                f"ATR14={tech.get('atr14')} ({tech.get('volatility_regime')})"
+            )
 
     inst = snapshot.get("futures_institutional", {})
     if inst.get("institutions"):
@@ -77,6 +83,15 @@ def _format_finmind_summary(snapshot: Dict[str, Any]) -> str:
             lines.append(
                 f"  [權值股 {sid}] {p.get('date')} 收={p.get('close')} 漲跌={p.get('spread')} 量={p.get('trading_volume')}{fl_str}"
             )
+
+    us_macro = snapshot.get("us_macro", {})
+    if us_macro.get("quotes"):
+        lines.append("  [美股與總經隔夜快照 (Yahoo Finance)]")
+        for sym, q in us_macro["quotes"].items():
+            pct = q.get("change_pct")
+            pct_str = f" ({pct:+.2f}%)" if pct is not None else ""
+            lines.append(f"    - {q.get('label', sym)} [{q.get('date')}]: {q.get('close')}{pct_str}")
+
     if snapshot.get("errors"):
         lines.append(f"  [警告] 擷取異常 {len(snapshot['errors'])} 筆: {snapshot['errors'][0]}")
     return "\n".join(lines)
@@ -277,10 +292,55 @@ def _run_llm_cycle(
         handler=run_equity_agent,
     )
 
-    # 3. Master Strategist 綜合決策（納入保證金、交易成本、高波動滑價與 HOLD 時 entry_price=null 規範）
-    tmf_day = snapshot.get("futures", {}).get("TMF", {}).get("day_session") or {}
+    # 2.5 Domain Subagent C: 總經與美股隔夜（僅看美股半導體／ADR／殖利率／美元指數，與其餘 Subagent 嚴格隔離）
+    macro_slice = {
+        "fetched_at": snapshot["fetched_at"],
+        "us_macro": snapshot.get("us_macro", {}),
+    }
+
+    def run_macro_agent(payload: Dict[str, Any]) -> Dict[str, Any]:
+        parsed, trace = router.generate_json_with_trace(
+            system_prompt=rulebook.render_system_prompt("macro_agent"),
+            user_prompt=(
+                "請根據以下美股半導體（SOX）、台積電 ADR（TSM）、那斯達克、標普 500、美債殖利率與美元指數收盤資料，產出 JSON。"
+                "每條事實請明確拆分 data_as_of（美股交易日）與 fetched_at（系統擷取時間）：\n"
+                '{"stance":"BULLISH|NEUTRAL|BEARISH","confidence":0-100,'
+                '"facts":[{"fact_id":"...","source":"...","data_as_of":"YYYY-MM-DDTHH:MM:SS-05:00","fetched_at":"YYYY-MM-DDTHH:MM:SS","statement":"..."}],'
+                '"evaluation":"...","mentioned_entities":["..."]}\n\n'
+                f"資料：{json.dumps(payload, ensure_ascii=False)}"
+            ),
+            task_size="routine",
+            label="tmf-macro-agent",
+        )
+        agent_traces.append({
+            "agent": "macro_agent",
+            "role": "subagent",
+            "task": "美股費半／台積電 ADR／美債殖利率／美元指數隔夜跨市場方向判讀",
+            "tier": trace["tier"],
+            "model": trace["model"],
+            "duration_sec": trace["duration_sec"],
+            "system_prompt": trace["system_prompt"],
+            "input": payload,
+            "output": parsed,
+        })
+        return parsed
+
+    macro_report = bus.send(
+        sender_name="master_strategist",
+        sender_role="master",
+        receiver_name="macro_agent",
+        receiver_role="subagent",
+        message_type="collect_domain_report",
+        payload=macro_slice,
+        handler=run_macro_agent,
+    )
+
+    # 3. Master Strategist 綜合決策（納入保證金、交易成本、ATR14 波動率、高波動滑價與 HOLD 時 entry_price=null 規範）
+    tmf_fut = snapshot.get("futures", {}).get("TMF", {})
+    tmf_day = tmf_fut.get("day_session") or {}
+    tmf_tech = tmf_fut.get("technicals") or {}
     day_range = float((tmf_day.get("max") or 0) - (tmf_day.get("min") or 0))
-    est_slippage_pts = 10.0 if day_range >= 500 else 4.0
+    est_slippage_pts = 10.0 if (day_range >= 500 or (tmf_tech.get("atr14") or 0) >= 650) else 4.0
     est_round_trip_cost = (
         TMF_SPEC.commission_per_side_twd * 2
         + ref_price * TMF_SPEC.point_value_twd * TMF_SPEC.tax_rate * 2
@@ -292,28 +352,32 @@ def _run_llm_cycle(
         "open_lots": open_lots,
         "reference_price": ref_price,
         "day_range_pts": day_range,
+        "tmf_technicals": tmf_tech,
         "est_slippage_pts": est_slippage_pts,
         "est_round_trip_cost_twd": round(est_round_trip_cost, 1),
         "flow_tech_report": flow_report,
         "equity_report": equity_report,
+        "macro_report": macro_report,
     }
     master_draft, master_trace = router.generate_json_with_trace(
         system_prompt=rulebook.render_system_prompt("master"),
         user_prompt=(
             f"帳戶權益：NT${equity:,.0f}，目前持倉：{open_lots} 口，微台最新日盤參考價：{ref_price}（日盤振幅 {day_range:.0f} 點）。\n"
+            f"微台技術與波動狀態：MA5={tmf_tech.get('ma5')}、MA20={tmf_tech.get('ma20')}、ATR14={tmf_tech.get('atr14')}（{tmf_tech.get('volatility_regime')}）。\n"
             f"TMF 規格與成本：每點 NT${TMF_SPEC.point_value_twd}、原始保證金 NT${TMF_SPEC.initial_margin_twd:,}、維持保證金 NT${TMF_SPEC.maintenance_margin_twd:,}、"
             f"預估來回手續費+期交稅+高波動滑價({est_slippage_pts:.0f}點)約 NT${est_round_trip_cost:,.0f}。\n"
             "硬風控參考（由系統強制執行）：單筆含成本滑價風險上限 2.5%（NT$2,500）、盈虧比 >= 1.5、每 10 萬最多 1 口。\n"
             "規範：當 action 為 HOLD 時，entry_price/stop_loss_price/take_profit_price 均填 null，並於 reference_price 填寫最新日盤參考價；"
             "每條 cited_facts 明確拆分 data_as_of 與 fetched_at。\n"
-            "請整合以下兩份獨立領域報告，輸出決策草案 JSON：\n"
+            "請整合以下三份獨立領域報告，輸出決策草案 JSON：\n"
             '{"decision_id":"LIVE-YYYYMMDD-01","timestamp":"YYYY-MM-DDTHH:MM:SS",'
             '"action":"HOLD|OPEN","direction":"FLAT|LONG|SHORT","lots":0或1,'
             '"reference_price":數字,"entry_price":數字或null,"stop_loss_price":數字或null,"take_profit_price":數字或null,'
             '"cited_facts":[{"fact_id":"...","source":"...","data_as_of":"...","fetched_at":"...","statement":"..."}],'
             '"master_thesis":"...","expected_holding_horizon":"..."}\n\n'
             f"籌碼技術報告：{json.dumps(flow_report, ensure_ascii=False)}\n"
-            f"權值股報告：{json.dumps(equity_report, ensure_ascii=False)}"
+            f"權值股報告：{json.dumps(equity_report, ensure_ascii=False)}\n"
+            f"美股總經報告：{json.dumps(macro_report, ensure_ascii=False)}"
         ),
         task_size="routine",
         label="tmf-master",
@@ -399,7 +463,11 @@ def _run_llm_cycle(
         "backend_used": backend_name,
         "account": {"equity_twd": equity, "open_lots": open_lots},
         "market_snapshot": snapshot,
-        "subagent_reports": {"flow_tech_agent": flow_report, "equity_agent": equity_report},
+        "subagent_reports": {
+            "flow_tech_agent": flow_report,
+            "equity_agent": equity_report,
+            "macro_agent": macro_report,
+        },
         "decision_draft": master_draft,
         "reviewer_verdict": reviewer_verdict,
         "guardrail_result": guardrail,
@@ -420,7 +488,7 @@ def main() -> None:
     parser.add_argument("--model", default=None, help="gemini_api 模式使用的模型名稱（預設 gemini-2.5-flash）")
     parser.add_argument("--equity", type=float, default=RISK_LIMITS.initial_capital_twd, help="帳戶權益（新台幣）")
     parser.add_argument("--open-lots", type=int, default=0, help="目前持有口數")
-    parser.add_argument("--lookback-days", type=int, default=10, help="FinMind 回溯天數（涵蓋週末／假日）")
+    parser.add_argument("--lookback-days", type=int, default=45, help="FinMind 回溯天數（涵蓋 MA20 / ATR14 與週末假日）")
     args = parser.parse_args()
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
