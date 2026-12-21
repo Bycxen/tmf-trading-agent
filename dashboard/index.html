@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TMF 微台多 Agent 交易監控儀表板</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #172033;
+      --border: #24324a;
+      --text: #e5edf8;
+      --muted: #93a4be;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 17, 32, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .pill.ok { color: var(--green); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
+    .pill.warn { color: var(--amber); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+    .pill.danger { color: var(--red); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
+    .pill.info { color: var(--accent); border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.1); }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    button.primary:hover { background: #0369a1; color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 18px 20px 48px; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: var(--panel-2);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2, .card h3 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 24px; font-weight: 700; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tr:last-child td { border-bottom: none; }
+    .table-wrap { overflow-x: auto; }
+
+    /* Topology Graph */
+    .topo-layout {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr 1.1fr;
+      gap: 16px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 900px) {
+      .topo-layout { grid-template-columns: 1fr; }
+    }
+    .topo-col { display: flex; flex-direction: column; gap: 10px; }
+    .topo-node {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .topo-node:hover, .topo-node.selected {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .topo-node.master { border-left: 4px solid var(--accent); }
+    .topo-node.subagent { border-left: 4px solid var(--purple); }
+    .topo-node.reviewer { border-left: 4px solid var(--amber); }
+    .topo-node.script_guardrail { border-left: 4px solid var(--green); }
+    .topo-title { font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+    .topo-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .blocked-banner {
+      background: rgba(239, 68, 68, 0.08);
+      border: 1px dashed rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    /* I/O Inspector */
+    .io-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; }
+    @media (max-width: 860px) { .io-layout { grid-template-columns: 1fr; } }
+    .run-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      background: var(--panel-2);
+    }
+    .run-item.selected { border-color: var(--accent); background: rgba(56,189,248,0.08); }
+    .trace-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .trace-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    details { margin-top: 8px; }
+    summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      user-select: none;
+    }
+    pre {
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      color: #cbd5e1;
+      max-height: 360px;
+      margin: 8px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    ul.clean { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+    ul.clean li { margin-bottom: 4px; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>TMF 微台多 Agent 交易監控儀表板</h1>
+      <span id="status-pill" class="pill info">連線中...</span>
+    </div>
+    <div class="actions">
+      <span id="server-time" class="pill">--</span>
+      <button id="btn-dry-fetch" onclick="triggerRun('dry_fetch')">抓最新 FinMind 資料</button>
+      <button id="btn-run-auto" class="primary" onclick="triggerRun('auto')">手動執行一輪 Agent</button>
+      <button onclick="loadState()">重新整理</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('live', this)">即時模擬交易</button>
+      <button class="tab-btn" onclick="switchTab('backtest', this)">歷史回測模擬</button>
+      <button class="tab-btn" onclick="switchTab('real', this)">真實交易（券商）</button>
+      <button class="tab-btn" onclick="switchTab('topology', this)">Agent 拓樸與模型</button>
+      <button class="tab-btn" onclick="switchTab('io', this)">每輪輸入輸出（I/O）</button>
+    </div>
+
+    <!-- 1. 即時模擬交易 -->
+    <section id="tab-live" class="tab-panel active">
+      <div class="grid-4" id="live-kpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>最新盤後快照（FinMind）<span id="finmind-ts" class="pill">--</span></h2>
+          <div id="finmind-box">載入中...</div>
+        </div>
+        <div class="card">
+          <h2>最新決策與無上下文 Reviewer 審查<span id="decision-pill" class="pill">--</span></h2>
+          <div id="latest-decision-box">載入中...</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Windows 本機排程狀態<span class="pill info">Task Scheduler</span></h2>
+        <div class="table-wrap" id="scheduler-box">載入中...</div>
+        <details>
+          <summary>展開排程執行紀錄（data/scheduler.log）</summary>
+          <pre id="scheduler-log">尚無排程紀錄</pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- 2. 歷史回測模擬 -->
+    <section id="tab-backtest" class="tab-panel">
+      <div class="grid-4" id="bt-kpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>平倉交易紀錄（回測劇本）</h2>
+          <div class="table-wrap" id="bt-trades">載入中...</div>
+        </div>
+        <div class="card">
+          <h2>Reviewer 駁回與正向規則演進軌跡</h2>
+          <div id="bt-timeline">載入中...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 真實交易 -->
+    <section id="tab-real" class="tab-panel">
+      <div class="card">
+        <h2>真實交易帳戶狀態 <span class="pill warn">尚未串接券商 API</span></h2>
+        <p style="color:var(--muted);font-size:14px;margin-top:0;">
+          目前系統運行於「即時模擬（Paper Trading）」模式，所有開倉均須通過無上下文 Reviewer 與 <code>guardrails.py</code> 防追繳硬鎖（維持率 &gt;= 250%、每 10 萬限 1 口、單筆含滑價風險 &lt;= 2.5%）。
+        </p>
+        <div class="grid-4" id="real-kpis"></div>
+      </div>
+    </section>
+
+    <!-- 4. Agent 拓樸與模型 -->
+    <section id="tab-topology" class="tab-panel">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>Hub-and-Spoke 隔離拓樸架構 <span id="topo-meta-pill" class="pill info">--</span></h2>
+        <div class="topo-layout" id="topo-graph"></div>
+        <div class="blocked-banner">
+          硬鎖通訊隔離（guardrails.py）：✕ 禁止 Subagent 彼此直接溝通　｜　✕ 禁止 Reviewer 接觸任何 Subagent　｜　✓ 送審前自動剝離對話歷史
+        </div>
+      </div>
+      <div class="card" id="topo-detail">
+        <h3>點選上方任一 Agent 節點檢視任務、使用模型與正向規則</h3>
+      </div>
+    </section>
+
+    <!-- 5. 每輪輸入輸出 I/O -->
+    <section id="tab-io" class="tab-panel">
+      <div class="io-layout">
+        <div class="card">
+          <h2>歷史執行輪次</h2>
+          <div id="run-list">載入中...</div>
+        </div>
+        <div class="card">
+          <h2 id="io-run-title">選擇左側輪次檢視每個 Agent 的輸入與輸出</h2>
+          <div id="io-traces"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let STATE = null;
+    let SELECTED_NODE_ID = "master_strategist";
+    let SELECTED_RUN_IDX = 0;
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    function fmtNum(v, digits = 0) {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "--";
+      return Number(v).toLocaleString("zh-TW", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 4000);
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + id).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    async function triggerRun(mode) {
+      try {
+        const res = await fetch("/api/trigger?mode=" + encodeURIComponent(mode), { method: "POST" });
+        const data = await res.json();
+        showToast(data.message || "已送出請求");
+        setTimeout(loadState, 2500);
+      } catch (e) {
+        showToast("觸發失敗：" + e.message);
+      }
+    }
+
+    function renderLive() {
+      const runs = STATE.live_runs || [];
+      const latest = runs[0] || null;
+      const acct = latest?.account || { equity_twd: 100000, open_lots: 0 };
+      const draft = latest?.decision_draft || {};
+      const verdict = latest?.reviewer_verdict || {};
+      const guard = latest?.guardrail_result || {};
+
+      document.getElementById("live-kpis").innerHTML = `
+        <div class="card">
+          <div class="kpi-label">模擬帳戶權益</div>
+          <div class="kpi-val">NT$ ${fmtNum(acct.equity_twd)}</div>
+          <div class="kpi-sub">起始資本 NT$ ${fmtNum(STATE.risk_limits.initial_capital_twd)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">目前模擬持倉</div>
+          <div class="kpi-val">${acct.open_lots || 0} 口 <span style="font-size:14px;color:var(--muted)">(${esc(draft.direction || "FLAT")})</span></div>
+          <div class="kpi-sub">硬上限：每 10 萬限 1 口｜維持率 &gt;= 250%</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">最新決策 / Reviewer</div>
+          <div class="kpi-val">${esc(draft.action || "HOLD")}</div>
+          <div class="kpi-sub">Reviewer: ${verdict.approved === true ? "核准" : (verdict.approved === false ? "退回 (" + esc(verdict.risk_level) + ")" : "--")} ｜ 閘門: ${guard.passed ? "PASS" : "BLOCKED"}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">累積實測輪次 / 追繳次數</div>
+          <div class="kpi-val">${runs.length} 輪 / <span class="pos">0 次</span></div>
+          <div class="kpi-sub">推論後端：${esc(latest?.backend_used || STATE.topology.resolved_backend)}</div>
+        </div>
+      `;
+
+      // FinMind snapshot
+      const fm = STATE.latest_finmind;
+      if (fm) {
+        document.getElementById("finmind-ts").textContent = fm.fetched_at || "--";
+        const tmfD = fm.futures?.TMF?.day_session || {};
+        const tmfN = fm.futures?.TMF?.after_market || {};
+        const inst = fm.futures_institutional?.institutions || {};
+        const spot = fm.spot_institutional?.investors || {};
+        const leaders = fm.leaders || {};
+        document.getElementById("finmind-box").innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <tr><th>項目</th><th>最新數值</th><th>變動 / 備註</th></tr>
+              <tr><td>TMF 日盤 (${esc(tmfD.contract_date || "")})</td><td><b>${fmtNum(tmfD.close, 1)}</b></td><td class="${(tmfD.spread||0)>=0?'pos':'neg'}">${(tmfD.spread||0)>=0?'+':''}${fmtNum(tmfD.spread, 1)}（量 ${fmtNum(tmfD.volume)}）</td></tr>
+              <tr><td>TMF 夜盤（前一交易日夜盤）</td><td>${fmtNum(tmfN.close, 1)}</td><td>${(tmfN.spread||0)>=0?'+':''}${fmtNum(tmfN.spread, 1)}（量 ${fmtNum(tmfN.volume)}）</td></tr>
+              <tr><td>TX 外資期貨淨未平倉</td><td class="neg"><b>${fmtNum(inst["外資"]?.net_open_interest)} 口</b></td><td>日變動 ${inst["外資"]?.net_oi_change !== undefined ? fmtNum(inst["外資"].net_oi_change) : "--"}</td></tr>
+              <tr><td>TX 投信期貨淨未平倉</td><td class="pos"><b>+${fmtNum(inst["投信"]?.net_open_interest)} 口</b></td><td>日變動 ${inst["投信"]?.net_oi_change !== undefined ? "+" + fmtNum(inst["投信"].net_oi_change) : "--"}</td></tr>
+              <tr><td>全市場現貨三大法人合計</td><td class="${(spot.total?.net_billion_twd||0)>=0?'pos':'neg'}"><b>${spot.total ? (spot.total.net_billion_twd >= 0 ? "+" : "") + fmtNum(spot.total.net_billion_twd, 2) + " 億" : "--"}</b></td><td>外資 ${spot.Foreign_Investor ? (spot.Foreign_Investor.net_billion_twd >= 0 ? "+" : "") + fmtNum(spot.Foreign_Investor.net_billion_twd, 2) + " 億" : "--"}</td></tr>
+              <tr><td>權值股 (2330 / 2454 / 2308)</td><td>${fmtNum(leaders["2330"]?.price?.close)} / ${fmtNum(leaders["2454"]?.price?.close)} / ${fmtNum(leaders["2308"]?.price?.close)}</td><td>資料日 ${esc(leaders["2330"]?.price?.date || "--")}</td></tr>
+            </table>
+          </div>
+        `;
+      } else {
+        document.getElementById("finmind-box").textContent = "尚無 FinMind 快照，請點右上角「抓最新 FinMind 資料」。";
+      }
+
+      // Latest Decision + Reviewer
+      const dp = document.getElementById("decision-pill");
+      if (latest) {
+        dp.textContent = verdict.approved ? "APPROVED" : "REJECTED / HOLD";
+        dp.className = "pill " + (verdict.approved ? "ok" : "warn");
+        const issues = (verdict.issues_found || []).slice(0, 4).map(x => `<li>${esc(x)}</li>`).join("");
+        const sugg = (verdict.suggestions || []).slice(0, 3).map(x => `<li>${esc(x)}</li>`).join("");
+        document.getElementById("latest-decision-box").innerHTML = `
+          <div style="font-size:13px;margin-bottom:8px;">
+            <b>決策編號：</b>${esc(draft.decision_id || latest.run_id)}　
+            <b>動作：</b>${esc(draft.action)} ${esc(draft.direction)} ${draft.lots || 0} 口
+          </div>
+          <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+            ${esc((draft.master_thesis || "").slice(0, 260))}${(draft.master_thesis || "").length > 260 ? "..." : ""}
+          </div>
+          ${issues ? `<div style="font-size:12px;font-weight:700;color:var(--amber);">Reviewer 指出問題（前 4 項）：</div><ul class="clean">${issues}</ul>` : `<div class="pill ok">Reviewer 無發現重大異常</div>`}
+          ${sugg ? `<div style="font-size:12px;font-weight:700;color:var(--accent);margin-top:8px;">建議處置：</div><ul class="clean">${sugg}</ul>` : ""}
+        `;
+      } else {
+        document.getElementById("latest-decision-box").textContent = "尚無即時決策紀錄。";
+      }
+
+      // Scheduler
+      const tasks = STATE.scheduler?.tasks || [];
+      if (tasks.length) {
+        document.getElementById("scheduler-box").innerHTML = `
+          <table>
+            <tr><th>工作名稱</th><th>狀態</th><th>下次執行時間</th><th>上次執行時間</th><th>上次結束碼</th></tr>
+            ${tasks.map(t => `
+              <tr>
+                <td><b>${esc(t.name)}</b></td>
+                <td><span class="pill ${t.state === 'Ready' || t.state === 'Running' ? 'ok' : 'warn'}">${esc(t.state)}</span></td>
+                <td>${esc(t.next_run || "--")}</td>
+                <td>${esc(t.last_run || "尚未觸發")}</td>
+                <td>${t.last_result !== null && t.last_result !== undefined ? esc(t.last_result) : "--"}</td>
+              </tr>
+            `).join("")}
+          </table>
+        `;
+      } else {
+        document.getElementById("scheduler-box").innerHTML = `<span style="color:var(--muted);font-size:13px;">未偵測到 TMF-Trading-* Windows 排程工作。</span>`;
+      }
+      document.getElementById("scheduler-log").textContent = STATE.scheduler?.log_tail || "尚無排程執行紀錄。";
+    }
+
+    function renderBacktest() {
+      const sim = STATE.simulation;
+      if (!sim) {
+        document.getElementById("bt-kpis").innerHTML = "<div class='card'>尚無回測報告（請執行 run_simulation.py）。</div>";
+        return;
+      }
+      const s = sim.summary || {};
+      document.getElementById("bt-kpis").innerHTML = `
+        <div class="card"><div class="kpi-label">回測最終權益</div><div class="kpi-val">NT$ ${fmtNum(s.current_equity_twd)}</div><div class="kpi-sub">起始 NT$ ${fmtNum(s.initial_capital_twd)}</div></div>
+        <div class="card"><div class="kpi-label">淨損益 / 報酬率</div><div class="kpi-val ${(s.net_pnl_twd||0)>=0?'pos':'neg'}">${(s.net_pnl_twd||0)>=0?'+':''}NT$ ${fmtNum(s.net_pnl_twd)}</div><div class="kpi-sub">${(s.return_pct||0)>=0?'+':''}${fmtNum(s.return_pct, 2)}%</div></div>
+        <div class="card"><div class="kpi-label">總交易筆數 / 勝率</div><div class="kpi-val">${s.total_trades || 0} 筆 / ${fmtNum(s.win_rate_pct, 1)}%</div><div class="kpi-sub">規則庫演進至 v${sim.rulebook_final_version || 1}</div></div>
+        <div class="card"><div class="kpi-label">保證金追繳事件</div><div class="kpi-val pos">${s.margin_call_events || 0} 次</div><div class="kpi-sub">通訊審計跳數：${(sim.communication_audit_log || []).length}</div></div>
+      `;
+
+      const trades = sim.closed_trades || [];
+      document.getElementById("bt-trades").innerHTML = trades.length ? `
+        <table>
+          <tr><th>單號</th><th>方向</th><th>口數</th><th>進場價</th><th>出場價</th><th>淨損益</th><th>結果</th></tr>
+          ${trades.map(t => `
+            <tr>
+              <td>${esc(t.position_id)}</td>
+              <td>${esc(t.direction)}</td>
+              <td>${t.lots}</td>
+              <td>${fmtNum(t.entry_price)}</td>
+              <td>${fmtNum(t.exit_price)}</td>
+              <td class="${(t.net_pnl_twd||0)>=0?'pos':'neg'}"><b>${(t.net_pnl_twd||0)>=0?'+':''}NT$ ${fmtNum(t.net_pnl_twd)}</b></td>
+              <td>${esc(t.exit_reason || t.outcome || "--")}</td>
+            </tr>
+          `).join("")}
+        </table>
+      ` : "尚無平倉紀錄";
+
+      const tl = sim.timeline_events || [];
+      document.getElementById("bt-timeline").innerHTML = tl.map(e => `
+        <div class="trace-card">
+          <div class="trace-head">
+            <b>${esc(e.stage)}</b>
+            <span class="pill ${e.approved ? 'ok' : 'danger'}">${e.approved ? '核准' : '退回並升級規則'}</span>
+          </div>
+          ${e.issues ? `<ul class="clean">${e.issues.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+          ${e.rule_change ? `<div style="font-size:12px;color:var(--accent);margin-top:6px;">→ 升級為 v${e.rule_change.version}（${esc(e.rule_change.target_agent)}）：${esc(e.rule_change.added_positive_rule)}</div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    function renderReal() {
+      const r = STATE.real_trading || {};
+      document.getElementById("real-kpis").innerHTML = `
+        <div class="card"><div class="kpi-label">券商 API 狀態</div><div class="kpi-val" style="font-size:18px;">未連線</div><div class="kpi-sub">${esc(r.broker_name)}</div></div>
+        <div class="card"><div class="kpi-label">實單權益</div><div class="kpi-val">NT$ ${fmtNum(r.equity_twd || 0)}</div><div class="kpi-sub">安全隔離中</div></div>
+        <div class="card"><div class="kpi-label">實單未平倉</div><div class="kpi-val">${(r.open_positions || []).length} 口</div><div class="kpi-sub">尚未啟用實單下單</div></div>
+        <div class="card"><div class="kpi-label">實單已平倉</div><div class="kpi-val">${(r.closed_trades || []).length} 筆</div><div class="kpi-sub">就緒資料結構</div></div>
+      `;
+    }
+
+    function renderTopology() {
+      const topo = STATE.topology;
+      document.getElementById("topo-meta-pill").textContent = `RuleBook v${topo.rulebook_version} ｜ 預設後端 ${topo.resolved_backend}`;
+
+      const subs = topo.nodes.filter(n => n.role === "subagent");
+      const master = topo.nodes.filter(n => n.role === "master");
+      const right = topo.nodes.filter(n => n.role === "reviewer" || n.role === "script_guardrail");
+
+      const nodeHtml = n => `
+        <div class="topo-node ${esc(n.role)} ${n.id === SELECTED_NODE_ID ? 'selected' : ''}" onclick="selectNode('${esc(n.id)}')">
+          <div class="topo-title">
+            <span>${esc(n.label)}</span>
+            <span class="pill ${n.active_in_live ? 'ok' : ''}">${n.active_in_live ? '即時啟用' : '回測就緒'}</span>
+          </div>
+          <div class="topo-meta">模型：<b>${esc(n.model)}</b></div>
+          <div class="topo-meta">${esc(n.task)}</div>
+        </div>
+      `;
+
+      document.getElementById("topo-graph").innerHTML = `
+        <div class="topo-col">
+          <div style="font-size:12px;color:var(--muted);font-weight:700;">領域 Subagents（僅能向主腦回報）</div>
+          ${subs.map(nodeHtml).join("")}
+        </div>
+        <div class="topo-col">
+          <div style="font-size:12px;color:var(--muted);font-weight:700;text-align:center;">← 雙向路由 / 跨領域追問 →</div>
+          ${master.map(nodeHtml).join("")}
+        </div>
+        <div class="topo-col">
+          <div style="font-size:12px;color:var(--muted);font-weight:700;">獨立審查與硬風控閘門</div>
+          ${right.map(nodeHtml).join("")}
+        </div>
+      `;
+
+      const node = topo.nodes.find(n => n.id === SELECTED_NODE_ID) || topo.nodes[0];
+      const latestRun = (STATE.live_runs || [])[0];
+      const latestTrace = latestRun?.agent_traces?.find(t => t.agent === node.id);
+
+      document.getElementById("topo-detail").innerHTML = `
+        <h3>${esc(node.label)} <span class="pill info">${esc(node.tier)} ｜ ${esc(node.model)}</span></h3>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">${esc(node.task)}</p>
+        <div style="font-size:13px;font-weight:700;margin-bottom:4px;">${node.role === 'script_guardrail' ? '硬鎖負向邊界（程式碼強制執行）' : '純正向作業準則（prompts.py）'}：</div>
+        <ul class="clean">${(node.rules || []).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+        ${latestTrace ? `
+          <details open>
+            <summary>最新一輪輸出預覽（${esc(latestRun.run_id)}）</summary>
+            <pre>${esc(JSON.stringify(latestTrace.output, null, 2))}</pre>
+          </details>
+        ` : ""}
+      `;
+    }
+
+    function selectNode(id) {
+      SELECTED_NODE_ID = id;
+      renderTopology();
+    }
+
+    function renderIO() {
+      const runs = STATE.live_runs || [];
+      if (!runs.length) {
+        document.getElementById("run-list").textContent = "尚無執行輪次紀錄。";
+        document.getElementById("io-traces").textContent = "";
+        return;
+      }
+      if (SELECTED_RUN_IDX >= runs.length) SELECTED_RUN_IDX = 0;
+
+      document.getElementById("run-list").innerHTML = runs.map((r, idx) => {
+        const d = r.decision_draft || {};
+        const v = r.reviewer_verdict || {};
+        return `
+          <div class="run-item ${idx === SELECTED_RUN_IDX ? 'selected' : ''}" onclick="selectRun(${idx})">
+            <div style="font-weight:700;font-size:13px;">${esc(d.decision_id || r.run_id)}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc(r.timestamp || d.timestamp || "--")}</div>
+            <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="pill info">${esc(r.backend_used || "--")}</span>
+              <span class="pill">${esc(d.action || "HOLD")}</span>
+              <span class="pill ${v.approved ? 'ok' : 'warn'}">${v.approved ? '核准' : '退回'}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const run = runs[SELECTED_RUN_IDX];
+      document.getElementById("io-run-title").textContent = `輪次 I/O 明細：${run.decision_draft?.decision_id || run.run_id}（${run.backend_used || "--"}）`;
+      const traces = run.agent_traces || [];
+      document.getElementById("io-traces").innerHTML = traces.length ? traces.map((t, i) => `
+        <div class="trace-card">
+          <div class="trace-head">
+            <div>
+              <b>#${i + 1} ${esc(t.agent)}</b>
+              <span style="font-size:12px;color:var(--muted);margin-left:8px;">${esc(t.task || "")}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="pill info">${esc(t.model || "--")}</span>
+              <span class="pill">${esc(t.tier || "--")}</span>
+              ${t.duration_sec !== null && t.duration_sec !== undefined ? `<span class="pill">${t.duration_sec}s</span>` : ""}
+            </div>
+          </div>
+          <details>
+            <summary>檢視輸入（Input）</summary>
+            <pre>${esc(JSON.stringify(t.input, null, 2))}</pre>
+          </details>
+          <details open>
+            <summary>檢視輸出（Output）</summary>
+            <pre>${esc(JSON.stringify(t.output, null, 2))}</pre>
+          </details>
+        </div>
+      `).join("") : "<div style='color:var(--muted)'>此輪次尚未記錄逐一 Agent 追蹤資料。</div>";
+    }
+
+    function selectRun(idx) {
+      SELECTED_RUN_IDX = idx;
+      renderIO();
+    }
+
+    async function loadState() {
+      try {
+        const res = await fetch("/api/state");
+        STATE = await res.json();
+        document.getElementById("server-time").textContent = "更新：" + (STATE.server_time || "--");
+        const pill = document.getElementById("status-pill");
+        if (STATE.trigger_status?.running) {
+          pill.textContent = "背景任務執行中...";
+          pill.className = "pill warn";
+        } else {
+          pill.textContent = "本機連線正常";
+          pill.className = "pill ok";
+        }
+        renderLive();
+        renderBacktest();
+        renderReal();
+        renderTopology();
+        renderIO();
+      } catch (e) {
+        const pill = document.getElementById("status-pill");
+        pill.textContent = "連線異常";
+        pill.className = "pill danger";
+      }
+    }
+
+    loadState();
+    setInterval(loadState, 15000);
+  </script>
+</body>
+</html>

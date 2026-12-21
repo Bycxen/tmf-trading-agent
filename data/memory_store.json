@@ -1,0 +1,95 @@
+{
+  "strategy_version": 3,
+  "domain_weights": {
+    "macro_agent": 0.2395,
+    "equity_agent": 0.2803,
+    "flow_tech_agent": 0.2877,
+    "event_sentiment_agent": 0.1926
+  },
+  "lessons_learned": [
+    {
+      "trade_id": "POS-0001",
+      "outcome": "WIN",
+      "summary": "多領域共振（macro_agent, equity_agent, flow_tech_agent）與嚴格停利紀律有效鎖定獲利。",
+      "timestamp": "2026-12-21T13:20:00+08:00"
+    },
+    {
+      "trade_id": "POS-0002",
+      "outcome": "LOSS",
+      "summary": "進場方向與 equity_agent 出現背離，需提高共振門檻。",
+      "timestamp": "2026-12-21T20:35:00+08:00"
+    }
+  ],
+  "reviewer_feedback_log": [
+    {
+      "decision_id": "DEC-001-v1",
+      "verdict": "REJECT",
+      "issues": [
+        "過時資訊：[flow-1] 外資期貨淨空單縮減 4,700 口，技術面站穩 5 日線。（已過期 73.0 小時，超過 48 小時標準）。"
+      ],
+      "suggestions": [
+        "請更新 期交所盤後籌碼（刻意注入 72 小時舊資料測試 Reviewer） 相關領域 Subagent 的正向查核規則，優先提供 48 小時內最新數據並重新取得。"
+      ],
+      "rule_change": {
+        "version": 2,
+        "target_agent": "flow_tech_agent",
+        "trigger": "reviewer_reject:DEC-001-v1",
+        "added_positive_rule": "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+      }
+    },
+    {
+      "decision_id": "DEC-001-v2",
+      "verdict": "APPROVE",
+      "issues": [],
+      "suggestions": [],
+      "rule_change": null
+    },
+    {
+      "decision_id": "DEC-002-v1",
+      "verdict": "APPROVE",
+      "issues": [],
+      "suggestions": [],
+      "rule_change": null
+    }
+  ],
+  "rule_evolution_history": [
+    {
+      "version": 2,
+      "target_agent": "flow_tech_agent",
+      "trigger": "reviewer_reject:DEC-001-v1",
+      "added_positive_rule": "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+    },
+    {
+      "version": 3,
+      "target_agent": "master",
+      "trigger": "post_trade_review:POS-0002",
+      "added_positive_rule": "進場前優先確認籌碼與事件情緒至少三個領域同向共振，並於高波動事件前適度收窄目標距離。"
+    }
+  ],
+  "trade_reviews": [
+    {
+      "trade_id": "POS-0001",
+      "decision_id": "DEC-001-v2",
+      "direction": "LONG",
+      "outcome": "WIN",
+      "net_pnl_twd": 3662.0,
+      "close_reason": "TAKE_PROFIT",
+      "what_worked": "多領域共振（macro_agent, equity_agent, flow_tech_agent）與嚴格停利紀律有效鎖定獲利。",
+      "blind_spot_found": "持續監控高波動事件窗口，避免獲利回吐。",
+      "rule_update_applied": null,
+      "timestamp": "2026-12-21T13:20:00+08:00"
+    },
+    {
+      "trade_id": "POS-0002",
+      "decision_id": "DEC-002-v1",
+      "direction": "SHORT",
+      "outcome": "LOSS",
+      "net_pnl_twd": -2138.0,
+      "close_reason": "STOP_LOSS",
+      "what_worked": "硬停損機制於 37360 點即時截斷虧損，成功保住維持率。",
+      "blind_spot_found": "進場方向與 equity_agent 出現背離，需提高共振門檻。",
+      "rule_update_applied": "master 新增正向規則 (v3): 進場前優先確認籌碼與事件情緒至少三個領域同向共振，並於高波動事件前適度收窄目標距離。",
+      "timestamp": "2026-12-21T20:35:00+08:00"
+    }
+  ]
+}

@@ -1,0 +1,290 @@
+{
+  "summary": {
+    "initial_capital_twd": 100000.0,
+    "current_equity_twd": 101524.0,
+    "net_pnl_twd": 1524.0,
+    "return_pct": 1.52,
+    "total_trades": 2,
+    "win_rate_pct": 50.0,
+    "margin_call_events": 0,
+    "open_position": null
+  },
+  "rulebook_final_version": 3,
+  "rulebook_rules": {
+    "master": [
+      "以長期穩健複利與資本保全為首要目標，優先選擇高盈虧比且多面向共振的順勢機會。",
+      "整合各領域 Subagent 回報時，針對跨領域提及的關鍵公司或事件，主動向其他對應領域 Subagent 發起定向追問以交叉印證。",
+      "擬定決策書時，明確條列每一條支撐事實的來源、時間戳與數值，並將主觀推論獨立標示於觀點欄位。",
+      "收到 Reviewer 退回建議後，優先檢視事實時效性與邏輯缺口，據以更新自身或對應 Subagent 的正向規則後再重送審查。",
+      "每次平倉後依據勝負原因進行結構化復盤，將驗證有效的訊號特徵寫入長期記憶。",
+      "計算條件劇本盈虧比與防守價位時，以區間最差進場價精算確認符合風險上限；高波動環境優先於日盤確認結構支撐並在長假前保持空手。",
+      "進場前優先確認籌碼與事件情緒至少三個領域同向共振，並於高波動事件前適度收窄目標距離。"
+    ],
+    "macro_agent": [
+      "可以透過美國聯準會公告、美債殖利率、美元指數、費城半導體指數與台積電 ADR 走勢，評估隔夜與跨市場資金方向。",
+      "回報時附帶確切數據日期、數值與對台指期的方向性評價（偏多／中性／偏空）與信心分數。"
+    ],
+    "equity_agent": [
+      "可以透過公開資訊觀測站、法說會重點、月營收與主要權值股（台積電、鴻海、聯發科、台達電、日月光等）動能，評估加權指數基本面支撐。",
+      "當主腦針對特定公司追問時，提供該公司最新營收、產能或法人評等事實與時間戳。"
+    ],
+    "flow_tech_agent": [
+      "可以透過期交所三大法人期貨未平倉（同步並列外資淨空單與投信淨多單）、外資現貨買賣超、選擇權 Put/Call Ratio 與微台日／夜盤關鍵均線與支撐壓力位，提供進出場點位與停損距離參考。",
+      "回報時優先引用 48 小時內的最新盤後或盤中籌碼數據並標註更新時間。",
+      "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+    ],
+    "event_sentiment_agent": [
+      "可以透過財經即時新聞、央行與經濟部公告、重要經濟數據發布行事曆（如 CPI、PCE、非農、FOMC），標記未來 48 小時的高波動事件窗口。",
+      "針對特定公司或產業追問時，整理近期突發新聞與市場情緒偏態並附上消息來源時間。"
+    ],
+    "reviewer": [
+      "以完全獨立、無前置立場的視角逐條核實決策書中的每一項事實數據、來源與時效性。",
+      "明確區分決策書中「已驗證事實」與「主腦主觀推論」，主動指出盲點、邏輯衝突、單一面向偏誤或過時資訊。",
+      "當風險偏高或事實不足時，給出退回判定並附上具體、可執行的補充查證或風控調整建議。"
+    ]
+  },
+  "communication_audit_log": [
+    {
+      "from": "master_strategist(master)",
+      "to": "macro_agent(subagent)",
+      "type": "collect_domain_report"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "equity_agent(subagent)",
+      "type": "collect_domain_report"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "flow_tech_agent(subagent)",
+      "type": "collect_domain_report"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "event_sentiment_agent(subagent)",
+      "type": "collect_domain_report"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "event_sentiment_agent(subagent)",
+      "type": "cross_query:台積電(2330)"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "flow_tech_agent(subagent)",
+      "type": "cross_query:台積電(2330)"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "independent_reviewer(reviewer)",
+      "type": "submit_decision_review"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "independent_reviewer(reviewer)",
+      "type": "submit_decision_review"
+    },
+    {
+      "from": "master_strategist(master)",
+      "to": "independent_reviewer(reviewer)",
+      "type": "submit_decision_review"
+    }
+  ],
+  "timeline_events": [
+    {
+      "stage": "DEC-001-v1 審查駁回與規則演進",
+      "approved": false,
+      "issues": [
+        "過時資訊：[flow-1] 外資期貨淨空單縮減 4,700 口，技術面站穩 5 日線。（已過期 73.0 小時，超過 48 小時標準）。"
+      ],
+      "rule_change": {
+        "version": 2,
+        "target_agent": "flow_tech_agent",
+        "trigger": "reviewer_reject:DEC-001-v1",
+        "added_positive_rule": "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+      }
+    },
+    {
+      "stage": "DEC-001-v2 複審核准並開倉做多",
+      "approved": true,
+      "verified_facts_count": 5
+    }
+  ],
+  "closed_trades": [
+    {
+      "position_id": "POS-0001",
+      "decision_id": "DEC-001-v2",
+      "direction": "LONG",
+      "lots": 1,
+      "entry_price": 36800.0,
+      "exit_price": 37170.0,
+      "opened_at": "2026-12-21T09:05:00+08:00",
+      "closed_at": "2026-12-21T13:15:00+08:00",
+      "close_reason": "TAKE_PROFIT",
+      "gross_pnl_twd": 3700.0,
+      "total_cost_twd": 38.0,
+      "net_pnl_twd": 3662.0,
+      "equity_after_twd": 103662.0
+    },
+    {
+      "position_id": "POS-0002",
+      "decision_id": "DEC-002-v1",
+      "direction": "SHORT",
+      "lots": 1,
+      "entry_price": 37150.0,
+      "exit_price": 37360.0,
+      "opened_at": "2026-12-21T15:30:00+08:00",
+      "closed_at": "2026-12-21T20:30:00+08:00",
+      "close_reason": "STOP_LOSS",
+      "gross_pnl_twd": -2100.0,
+      "total_cost_twd": 38.0,
+      "net_pnl_twd": -2138.0,
+      "equity_after_twd": 101524.0
+    }
+  ],
+  "equity_curve": [
+    {
+      "timestamp": "INIT",
+      "price": null,
+      "equity_twd": 100000.0,
+      "maintenance_ratio": null
+    },
+    {
+      "timestamp": "2026-12-21T09:05:00+08:00",
+      "price": 36800.0,
+      "equity_twd": 99981.0,
+      "maintenance_ratio": 3.717
+    },
+    {
+      "timestamp": "2026-12-21T10:00:00+08:00",
+      "price": 36920.0,
+      "equity_twd": 101181.0,
+      "maintenance_ratio": 3.761
+    },
+    {
+      "timestamp": "2026-12-21T11:30:00+08:00",
+      "price": 37050.0,
+      "equity_twd": 102481.0,
+      "maintenance_ratio": 3.81
+    },
+    {
+      "timestamp": "2026-12-21T13:15:00+08:00",
+      "price": 37170.0,
+      "equity_twd": 103662.0,
+      "maintenance_ratio": null
+    },
+    {
+      "timestamp": "2026-12-21T15:30:00+08:00",
+      "price": 37150.0,
+      "equity_twd": 103643.0,
+      "maintenance_ratio": 3.853
+    },
+    {
+      "timestamp": "2026-12-21T17:00:00+08:00",
+      "price": 37260.0,
+      "equity_twd": 102543.0,
+      "maintenance_ratio": 3.812
+    },
+    {
+      "timestamp": "2026-12-21T20:30:00+08:00",
+      "price": 37360.0,
+      "equity_twd": 101524.0,
+      "maintenance_ratio": null
+    }
+  ],
+  "memory_state": {
+    "strategy_version": 3,
+    "domain_weights": {
+      "macro_agent": 0.2395,
+      "equity_agent": 0.2803,
+      "flow_tech_agent": 0.2877,
+      "event_sentiment_agent": 0.1926
+    },
+    "lessons_learned": [
+      {
+        "trade_id": "POS-0001",
+        "outcome": "WIN",
+        "summary": "多領域共振（macro_agent, equity_agent, flow_tech_agent）與嚴格停利紀律有效鎖定獲利。",
+        "timestamp": "2026-12-21T13:20:00+08:00"
+      },
+      {
+        "trade_id": "POS-0002",
+        "outcome": "LOSS",
+        "summary": "進場方向與 equity_agent 出現背離，需提高共振門檻。",
+        "timestamp": "2026-12-21T20:35:00+08:00"
+      }
+    ],
+    "reviewer_feedback_log": [
+      {
+        "decision_id": "DEC-001-v1",
+        "verdict": "REJECT",
+        "issues": [
+          "過時資訊：[flow-1] 外資期貨淨空單縮減 4,700 口，技術面站穩 5 日線。（已過期 73.0 小時，超過 48 小時標準）。"
+        ],
+        "suggestions": [
+          "請更新 期交所盤後籌碼（刻意注入 72 小時舊資料測試 Reviewer） 相關領域 Subagent 的正向查核規則，優先提供 48 小時內最新數據並重新取得。"
+        ],
+        "rule_change": {
+          "version": 2,
+          "target_agent": "flow_tech_agent",
+          "trigger": "reviewer_reject:DEC-001-v1",
+          "added_positive_rule": "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+        }
+      },
+      {
+        "decision_id": "DEC-001-v2",
+        "verdict": "APPROVE",
+        "issues": [],
+        "suggestions": [],
+        "rule_change": null
+      },
+      {
+        "decision_id": "DEC-002-v1",
+        "verdict": "APPROVE",
+        "issues": [],
+        "suggestions": [],
+        "rule_change": null
+      }
+    ],
+    "rule_evolution_history": [
+      {
+        "version": 2,
+        "target_agent": "flow_tech_agent",
+        "trigger": "reviewer_reject:DEC-001-v1",
+        "added_positive_rule": "每次回報籌碼與未平倉數據時，優先核對期交所當日或前一交易日最新公告並明確標註 ISO 時間戳。"
+      },
+      {
+        "version": 3,
+        "target_agent": "master",
+        "trigger": "post_trade_review:POS-0002",
+        "added_positive_rule": "進場前優先確認籌碼與事件情緒至少三個領域同向共振，並於高波動事件前適度收窄目標距離。"
+      }
+    ],
+    "trade_reviews": [
+      {
+        "trade_id": "POS-0001",
+        "decision_id": "DEC-001-v2",
+        "direction": "LONG",
+        "outcome": "WIN",
+        "net_pnl_twd": 3662.0,
+        "close_reason": "TAKE_PROFIT",
+        "what_worked": "多領域共振（macro_agent, equity_agent, flow_tech_agent）與嚴格停利紀律有效鎖定獲利。",
+        "blind_spot_found": "持續監控高波動事件窗口，避免獲利回吐。",
+        "rule_update_applied": null,
+        "timestamp": "2026-12-21T13:20:00+08:00"
+      },
+      {
+        "trade_id": "POS-0002",
+        "decision_id": "DEC-002-v1",
+        "direction": "SHORT",
+        "outcome": "LOSS",
+        "net_pnl_twd": -2138.0,
+        "close_reason": "STOP_LOSS",
+        "what_worked": "硬停損機制於 37360 點即時截斷虧損，成功保住維持率。",
+        "blind_spot_found": "進場方向與 equity_agent 出現背離，需提高共振門檻。",
+        "rule_update_applied": "master 新增正向規則 (v3): 進場前優先確認籌碼與事件情緒至少三個領域同向共振，並於高波動事件前適度收窄目標距離。",
+        "timestamp": "2026-12-21T20:35:00+08:00"
+      }
+    ]
+  }
+}

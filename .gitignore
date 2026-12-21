@@ -1,0 +1,10 @@
+.env
+*.pfx
+*.key
+__pycache__/
+*.pyc
+data/latest_finmind_snapshot.json
+data/latest_live_cycle.json
+data/scheduler.log
+data/runs/
+
