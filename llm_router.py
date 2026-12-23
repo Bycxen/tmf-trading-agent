@@ -49,11 +49,25 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
     except json.JSONDecodeError:
         pass
 
-    # 從第一個 { 到最後一個 } 擷取
+    # 從第一個 { 到最後一個 } 擷取，若外層夾雜雜訊則逐一以 raw_decode 尋找合法 dict
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end != -1 and end > start:
-        return json.loads(text[start : end + 1])
+        try:
+            parsed = json.loads(text[start : end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            decoder = json.JSONDecoder()
+            idx = start
+            while idx != -1 and idx < len(text):
+                try:
+                    obj, _ = decoder.raw_decode(text, idx)
+                    if isinstance(obj, dict):
+                        return obj
+                except json.JSONDecodeError:
+                    pass
+                idx = text.find("{", idx + 1)
 
     raise ValueError(f"無法從輸出解析 JSON：{text[:200]}")
 
@@ -187,6 +201,10 @@ class LocalLLMRouter:
                 str(self.tiered_script),
                 "--prompt-file",
                 str(tmp_path),
+                "--mode",
+                "review",
+                "--no-report-contract",
+                "--verbose",
                 "--task-size",
                 task_size,
                 "--force-tier",
@@ -211,8 +229,8 @@ class LocalLLMRouter:
                 err_tail = (proc.stderr or proc.stdout or "").strip()[-400:]
                 raise RuntimeError(f"tiered 路由執行失敗 (code={proc.returncode}): {err_tail}")
             meta: Dict[str, str] = {}
-            stderr_text = proc.stderr or ""
-            m = re.search(r"Dispatching to ([^\s(]+)(?:\s*\(model=([^,\)]+))?", stderr_text)
+            combined_meta_text = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+            m = re.search(r"Dispatching to ([^\s(]+)(?:\s*\(model=([^,\)]+))?", combined_meta_text)
             if m:
                 meta["tier"] = m.group(1).strip()
                 if m.group(2):

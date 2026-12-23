@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from agents import AgentBus, ContextFreeReviewer, DomainSubagent
+from finmind_client import _compute_futures_technicals
 from guardrails import (
     IsolationViolationError,
     PromptPolarityError,
@@ -12,6 +13,7 @@ from guardrails import (
     assert_positive_only_rules,
     enforce_reviewer_context_isolation,
 )
+from llm_router import extract_json_object
 from prompts import RuleBook
 from run_simulation import run_demo
 from simulator import TMFSimulator
@@ -108,6 +110,38 @@ class TestHardGuardrailsAndArchitecture(unittest.TestCase):
             self.assertEqual(report["summary"]["margin_call_events"], 0)
             self.assertGreaterEqual(report["rulebook_final_version"], 3)
             self.assertEqual(len(report["memory_state"]["trade_reviews"]), 2)
+
+    def test_extract_json_with_router_banner_noise(self):
+        noisy = (
+            "[agent-router] Dispatching to pi-api (model=gemini-helium, mode=review)\n"
+            "```json\n"
+            '{"stance": "NEUTRAL", "confidence": 65}\n'
+            "```\n"
+            "[pi-run] model=gemini-helium tokens=1200 cost=$0.004 exit=0\n"
+        )
+        parsed = extract_json_object(noisy)
+        self.assertEqual(parsed["stance"], "NEUTRAL")
+        self.assertEqual(parsed["confidence"], 65)
+
+    def test_compute_futures_technicals_ma_and_atr(self):
+        rows = [
+            {
+                "date": f"2026-12-{day:02d}",
+                "contract_date": "202701",
+                "trading_session": "position",
+                "max": 39000.0 + day * 10 + 100.0,
+                "min": 39000.0 + day * 10 - 100.0,
+                "close": 39000.0 + day * 10,
+                "volume": 10000,
+            }
+            for day in range(1, 21)
+        ]
+        tech = _compute_futures_technicals(rows)
+        self.assertEqual(tech["bars_count"], 20)
+        self.assertIsNotNone(tech["ma5"])
+        self.assertIsNotNone(tech["ma20"])
+        self.assertEqual(tech["atr14"], 200.0)
+        self.assertEqual(tech["volatility_regime"], "NORMAL")
 
 
 if __name__ == "__main__":

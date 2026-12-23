@@ -62,6 +62,22 @@
   1. 改採「回檔支撐限價掛單」即讓報酬由 `-3.41%` 翻正至 `+2.39%`（MDD 由 `7.38%` 降至 `4.68%`）；加上 TAIFEX P/C OI >= 80% 濾網後，精準濾掉 3 筆上檔 Call 壓力逆風盤，淨報酬進一步提升至 **`+4.67%`**、MDD 降至 **`2.56%`**、獲利因子升至 **`1.93`**、最低維持率 **`383.2%`**。
   2. 考量 81 交易日內組別 C 僅觸發 3 筆成交（樣本數偏小），**先以純正向指引寫入 `prompts.py`（Master 規則庫）** 作為高波動環境優先參考，後續透過每日實盤模擬持續累積樣本外數據再決定是否升級為硬規則。
 
+## Director Round 3（2026-12-23 排程巡檢 — 實戰排程除錯與韌性強化）
+
+### 巡檢異常根因診斷（2026-12-22 ～ 2026-12-23 連續 4 次排程失敗）
+檢查 `data/scheduler.log` 後，定位出兩項造成本機自動化排程連續 `exit_code=1` 的根因：
+1. **三層路由參數不相容（12/23 15:40 觸發）**：本機三層路由工具升級後預設進入寫檔模式（`mode=implement`）並將報告導向 `.agent/last_report.md`，導致 `flow_tech_agent` 單次呼叫耗用 `39,231 tokens`（約 US$0.123），且標準輸出僅印出路由摘要而無 JSON 本體，觸發 `extract_json_object` 失敗。
+2. **Windows 指令列長度溢位與無降級機制（12/22 08:30／15:40 觸發）**：`master_strategist` 串接三份完整 Subagent JSON 後超過 Windows `cmd.exe` 8,191 字元上限（回傳 `tokens=0 exit=1`），且 `--backend auto` 失敗時直接中斷，未降級存檔，導致 `data/runs/` 停留在 12/21。
+
+### Fix-01 & Exp-05：三層路由只讀模式修復、精簡 Prompt 與無中斷自動降級（已採納上線）
+- **實作變更**：
+  - `llm_router.py`：呼叫三層路由時強制加上 `--mode review --no-report-contract --verbose`，確保唯讀、不注入寫檔契約且完整輸出 JSON；強化 `extract_json_object` 支援於前後路由日誌雜訊中以 `JSONDecoder.raw_decode` 精準擷取 JSON 物件。
+  - `run_live_cycle.py`：新增 `_compact_json` 並裁剪 `options_pc_ratio.recent_5d` 等冗餘欄位，大幅縮減 Prompt 長度與 Token 成本；於 `--backend auto` 加入異常捕捉與自動降級至 `offline` 規則引擎（寫入 `fallback_from` / `fallback_reason` 並正常歸檔至 `data/runs/`），確保儀表板每日不斷檔。
+  - `test_guardrails.py`：新增路由雜訊 JSON 解析與 `MA5 / MA20 / ATR14` 計算回歸測試（總測試數 **8 → 10 全數通過**）。
+- **驗證結果**：
+  - `python test_guardrails.py`：10/10 全數通過。
+  - `python run_live_cycle.py --backend offline`：成功完成 `2026-12-23` 全資料源（FinMind + Yahoo Finance 美股總經 + TAIFEX 選擇權 P/C Ratio）擷取與歸檔（0 LLM 額度消耗）。
+
 ## 下一輪待探索實驗方向
 - **Exp-05**：串接模擬帳本自動盯市（Mark-to-Market），讓 `run_live_cycle.py` 自動更新 `data/memory_store.json` 並累計真實日盤模擬損益曲線。
 - **Exp-06**：串接免費財經重要事件行事曆（FOMC / CPI / 非農 / 台積電法說），正式啟用第 4 個即時 Subagent `event_sentiment_agent`。

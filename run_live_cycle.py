@@ -31,6 +31,11 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 RUNS_DIR = DATA_DIR / "runs"
 
 
+def _compact_json(obj: Any) -> str:
+    """精簡 JSON 序列化，縮減 prompt 長度以避開 Windows cmd.exe 8191 字元上限並降低 token 消耗。"""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
 def _format_finmind_summary(snapshot: Dict[str, Any]) -> str:
     lines = [
         f"擷取時間: {snapshot['fetched_at']} | 區間: {snapshot['start_date']} ~ {snapshot['end_date']} | Token: {snapshot['token_configured']}",
@@ -215,12 +220,13 @@ def _run_llm_cycle(
     agent_traces: List[Dict[str, Any]] = []
 
     # 1. Domain Subagent A: 籌碼與技術面（期貨日夜盤 + 三大法人期貨未平倉 + 全市場現貨買賣超 + TAIFEX 選擇權 P/C Ratio）
+    pc_raw = snapshot.get("options_pc_ratio") or {}
     flow_slice = {
         "fetched_at": snapshot["fetched_at"],
         "futures": snapshot.get("futures", {}),
         "futures_institutional": snapshot.get("futures_institutional", {}),
         "spot_institutional": snapshot.get("spot_institutional", {}),
-        "options_pc_ratio": snapshot.get("options_pc_ratio", {}),
+        "options_pc_ratio": {"latest": pc_raw.get("latest"), "source": pc_raw.get("source")},
     }
 
     def run_flow_agent(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -232,7 +238,7 @@ def _run_llm_cycle(
                 '{"stance":"BULLISH|NEUTRAL|BEARISH","confidence":0-100,'
                 '"facts":[{"fact_id":"...","source":"...","data_as_of":"YYYY-MM-DDTHH:MM:SS","fetched_at":"YYYY-MM-DDTHH:MM:SS","statement":"..."}],'
                 '"evaluation":"...","mentioned_entities":["..."]}\n\n'
-                f"資料：{json.dumps(payload, ensure_ascii=False)}"
+                f"資料：{_compact_json(payload)}"
             ),
             task_size="routine",
             label="tmf-flow-agent",
@@ -386,9 +392,9 @@ def _run_llm_cycle(
             '"reference_price":數字,"entry_price":數字或null,"stop_loss_price":數字或null,"take_profit_price":數字或null,'
             '"cited_facts":[{"fact_id":"...","source":"...","data_as_of":"...","fetched_at":"...","statement":"..."}],'
             '"master_thesis":"...","expected_holding_horizon":"..."}\n\n'
-            f"籌碼技術報告：{json.dumps(flow_report, ensure_ascii=False)}\n"
-            f"權值股報告：{json.dumps(equity_report, ensure_ascii=False)}\n"
-            f"美股總經報告：{json.dumps(macro_report, ensure_ascii=False)}"
+            f"籌碼技術報告：{_compact_json(flow_report)}\n"
+            f"權值股報告：{_compact_json(equity_report)}\n"
+            f"美股總經報告：{_compact_json(macro_report)}"
         ),
         task_size="routine",
         label="tmf-master",
@@ -525,7 +531,15 @@ def main() -> None:
     if resolved == "offline":
         result = _run_offline_cycle(snapshot, equity=args.equity, open_lots=args.open_lots)
     else:
-        result = _run_llm_cycle(router, rulebook, snapshot, equity=args.equity, open_lots=args.open_lots)
+        try:
+            result = _run_llm_cycle(router, rulebook, snapshot, equity=args.equity, open_lots=args.open_lots)
+        except Exception as exc:  # noqa: BLE001
+            if args.backend != "auto":
+                raise
+            print(f"[警告] {resolved} 推論失敗，自動降級至離線規則引擎以維持每日存檔：{exc}")
+            result = _run_offline_cycle(snapshot, equity=args.equity, open_lots=args.open_lots)
+            result["fallback_from"] = resolved
+            result["fallback_reason"] = str(exc)[:500]
 
     cycle_path = DATA_DIR / "latest_live_cycle.json"
     serialized = json.dumps(result, ensure_ascii=False, indent=2)
