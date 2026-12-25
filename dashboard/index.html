@@ -419,25 +419,37 @@
         </div>
       `;
 
-      // FinMind snapshot
+      // FinMind + TAIFEX + US Macro snapshot
       const fm = STATE.latest_finmind;
       if (fm) {
         document.getElementById("finmind-ts").textContent = fm.fetched_at || "--";
         const tmfD = fm.futures?.TMF?.day_session || {};
         const tmfN = fm.futures?.TMF?.after_market || {};
+        const tmfTech = fm.futures?.TMF?.technicals || {};
         const inst = fm.futures_institutional?.institutions || {};
         const spot = fm.spot_institutional?.investors || {};
         const leaders = fm.leaders || {};
+        const pc = fm.options_pc_ratio?.latest || null;
+        const usq = fm.us_macro?.quotes || {};
+        const sox = usq["^SOX"];
+        const tsm = usq["TSM"];
+        const tnx = usq["^TNX"];
+        const dxy = usq["DX-Y.NYB"];
+        const volCls = tmfTech.volatility_regime === "HIGH" ? "danger" : (tmfTech.volatility_regime === "ELEVATED" ? "warn" : "ok");
+        const pcCls = pc && pc.pc_oi_ratio_pct >= 110 ? "pos" : (pc && pc.pc_oi_ratio_pct <= 80 ? "neg" : "");
         document.getElementById("finmind-box").innerHTML = `
           <div class="table-wrap">
             <table>
               <tr><th>項目</th><th>最新數值</th><th>變動 / 備註</th></tr>
               <tr><td>TMF 日盤 (${esc(tmfD.contract_date || "")})</td><td><b>${fmtNum(tmfD.close, 1)}</b></td><td class="${(tmfD.spread||0)>=0?'pos':'neg'}">${(tmfD.spread||0)>=0?'+':''}${fmtNum(tmfD.spread, 1)}（量 ${fmtNum(tmfD.volume)}）</td></tr>
               <tr><td>TMF 夜盤（前一交易日夜盤）</td><td>${fmtNum(tmfN.close, 1)}</td><td>${(tmfN.spread||0)>=0?'+':''}${fmtNum(tmfN.spread, 1)}（量 ${fmtNum(tmfN.volume)}）</td></tr>
+              <tr><td>TMF 均線 / ATR14</td><td>MA5 ${fmtNum(tmfTech.ma5, 1)} / MA20 ${fmtNum(tmfTech.ma20, 1)}</td><td>ATR14 <b>${fmtNum(tmfTech.atr14, 1)}</b> <span class="pill ${volCls}">${esc(tmfTech.volatility_regime || "--")}</span></td></tr>
               <tr><td>TX 外資期貨淨未平倉</td><td class="neg"><b>${fmtNum(inst["外資"]?.net_open_interest)} 口</b></td><td>日變動 ${inst["外資"]?.net_oi_change !== undefined ? fmtNum(inst["外資"].net_oi_change) : "--"}</td></tr>
               <tr><td>TX 投信期貨淨未平倉</td><td class="pos"><b>+${fmtNum(inst["投信"]?.net_open_interest)} 口</b></td><td>日變動 ${inst["投信"]?.net_oi_change !== undefined ? "+" + fmtNum(inst["投信"].net_oi_change) : "--"}</td></tr>
               <tr><td>全市場現貨三大法人合計</td><td class="${(spot.total?.net_billion_twd||0)>=0?'pos':'neg'}"><b>${spot.total ? (spot.total.net_billion_twd >= 0 ? "+" : "") + fmtNum(spot.total.net_billion_twd, 2) + " 億" : "--"}</b></td><td>外資 ${spot.Foreign_Investor ? (spot.Foreign_Investor.net_billion_twd >= 0 ? "+" : "") + fmtNum(spot.Foreign_Investor.net_billion_twd, 2) + " 億" : "--"}</td></tr>
+              <tr><td>TAIFEX 選擇權 P/C Ratio</td><td class="${pcCls}"><b>${pc ? fmtNum(pc.pc_oi_ratio_pct, 2) + "%" : "--"}</b></td><td>${pc ? `日變動 ${(pc.pc_oi_ratio_change_pct||0)>=0?"+":""}${fmtNum(pc.pc_oi_ratio_change_pct, 2)}%｜${esc(pc.regime || "")}` : "尚無資料"}</td></tr>
               <tr><td>權值股 (2330 / 2454 / 2308)</td><td>${fmtNum(leaders["2330"]?.price?.close)} / ${fmtNum(leaders["2454"]?.price?.close)} / ${fmtNum(leaders["2308"]?.price?.close)}</td><td>資料日 ${esc(leaders["2330"]?.price?.date || "--")}</td></tr>
+              <tr><td>美股隔夜 (SOX / TSM ADR)</td><td>${sox ? fmtNum(sox.close, 1) + " (" + ((sox.change_pct||0)>=0?"+":"") + fmtNum(sox.change_pct, 2) + "%)" : "--"} / ${tsm ? fmtNum(tsm.close, 2) + " (" + ((tsm.change_pct||0)>=0?"+":"") + fmtNum(tsm.change_pct, 2) + "%)" : "--"}</td><td>US10Y ${tnx ? fmtNum(tnx.close, 3) + "%" : "--"}｜DXY ${dxy ? fmtNum(dxy.close, 2) : "--"}</td></tr>
             </table>
           </div>
         `;

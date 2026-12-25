@@ -30,8 +30,19 @@ DEFAULT_TIERED_SCRIPT = (
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 
+def _unwrap_router_envelope(obj: Dict[str, Any]) -> Dict[str, Any]:
+    """若 CLI（如 agy-gemini / agy-claude）回傳外層封包 {conversation_id, status, response: '...'}，自動解包內層 JSON。"""
+    if (
+        isinstance(obj, dict)
+        and isinstance(obj.get("response"), str)
+        and any(k in obj for k in ("conversation_id", "status", "usage", "num_turns"))
+    ):
+        return extract_json_object(obj["response"])
+    return obj
+
+
 def extract_json_object(raw_text: str) -> Dict[str, Any]:
-    """從 LLM 回覆文字中穩健擷取第一個 JSON 物件。"""
+    """從 LLM 回覆文字中穩健擷取第一個 JSON 物件（支援自動解包 agy 外層封包）。"""
     text = raw_text.strip()
     if not text:
         raise ValueError("LLM 回傳空白內容。")
@@ -39,13 +50,13 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
     # 優先擷取 ```json ... ``` 區塊
     fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
     if fenced:
-        return json.loads(fenced.group(1))
+        return _unwrap_router_envelope(json.loads(fenced.group(1)))
 
     # 嘗試直接解析
     try:
         parsed = json.loads(text)
         if isinstance(parsed, dict):
-            return parsed
+            return _unwrap_router_envelope(parsed)
     except json.JSONDecodeError:
         pass
 
@@ -56,7 +67,7 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
         try:
             parsed = json.loads(text[start : end + 1])
             if isinstance(parsed, dict):
-                return parsed
+                return _unwrap_router_envelope(parsed)
         except json.JSONDecodeError:
             decoder = json.JSONDecoder()
             idx = start
@@ -64,7 +75,7 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
                 try:
                     obj, _ = decoder.raw_decode(text, idx)
                     if isinstance(obj, dict):
-                        return obj
+                        return _unwrap_router_envelope(obj)
                 except json.JSONDecodeError:
                     pass
                 idx = text.find("{", idx + 1)

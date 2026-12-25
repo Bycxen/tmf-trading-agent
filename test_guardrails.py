@@ -143,6 +143,16 @@ class TestHardGuardrailsAndArchitecture(unittest.TestCase):
         self.assertEqual(tech["atr14"], 200.0)
         self.assertEqual(tech["volatility_regime"], "NORMAL")
 
+    def test_extract_json_unwraps_agy_envelope(self):
+        envelope = (
+            '{"conversation_id":"abc-123","status":"SUCCESS",'
+            '"response":"```json\\n{\\"approved\\": true, \\"risk_level\\": \\"LOW\\"}\\n```",'
+            '"duration_seconds":4.2,"num_turns":1}'
+        )
+        parsed = extract_json_object(envelope)
+        self.assertIs(parsed["approved"], True)
+        self.assertEqual(parsed["risk_level"], "LOW")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

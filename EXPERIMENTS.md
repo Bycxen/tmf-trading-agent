@@ -78,6 +78,18 @@
   - `python test_guardrails.py`：10/10 全數通過。
   - `python run_live_cycle.py --backend offline`：成功完成 `2026-12-23` 全資料源（FinMind + Yahoo Finance 美股總經 + TAIFEX 選擇權 P/C Ratio）擷取與歸檔（0 LLM 額度消耗）。
 
+## Director Round 4（2026-12-25 排程巡檢 — `agy-gemini` 封包解包修復與儀表板多市場升級）
+
+### 巡檢成果與實戰根因定位
+- **排程穩定度**：Round 3 修復上線後，12/24～12/25 連續 **4 次排程全部 `exit_code=0`**（12/24 15:40 在 `pi-api` 觸及 US$9.50 硬上限時成功自動降級至 `offline` 存檔；12/25 起自動切換至已重置的免費週額度 `agy-gemini`）。
+- **攔截關鍵隱性 Bug（`Fix-02`）**：檢視 `2026-12-25` 兩輪 `tiered` 紀錄時，發現日誌出現 `Reviewer 核准：None（風險等級：None）`。追查輸出後確認 `agy-gemini` CLI 回傳的是外層 JSON 封包 `{"conversation_id": ..., "status": "SUCCESS", "response": "```json ... ```"}`，原本的 `extract_json_object` 直接回傳外層封包而未解包 `response`，導致 `enforce_reviewer_context_isolation` 剝離外層欄位後送給 Reviewer 一個空物件 `{}`。
+
+### Fix-02 & Exp-06：自動解包 `agy` 外層封包 + 儀表板即時多市場面板（已採納上線）
+- **實作變更**：
+  - `llm_router.py`：新增 `_unwrap_router_envelope`，於 `extract_json_object` 偵測到 `agy` 系列外層封包時自動遞迴解包 `response` 內的目標 JSON，徹底修復 `agy-gemini`／`agy-claude` 全流程交接。
+  - `dashboard/index.html`：於「即時模擬交易」主畫面補上 **TMF 均線與 ATR14 波動等級**、**TAIFEX 選擇權 P/C Ratio（含日變動與狀態）** 以及 **美股隔夜快照（^SOX、TSM ADR、US10Y、DXY）**。
+  - `test_guardrails.py`：新增 `test_extract_json_unwraps_agy_envelope` 回歸測試（總測試數 **10 → 11 全數通過**）。
+
 ## 下一輪待探索實驗方向
 - **Exp-05**：串接模擬帳本自動盯市（Mark-to-Market），讓 `run_live_cycle.py` 自動更新 `data/memory_store.json` 並累計真實日盤模擬損益曲線。
 - **Exp-06**：串接免費財經重要事件行事曆（FOMC / CPI / 非農 / 台積電法說），正式啟用第 4 個即時 Subagent `event_sentiment_agent`。
